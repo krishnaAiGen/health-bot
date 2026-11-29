@@ -1,10 +1,11 @@
 """Background worker processes: `python -m app.workers scheduler|dispatcher|domain`.
 
 - scheduler:  polls `scheduled_jobs` (reminders, follow-ups, reconcile / reschedule retries,
-              conversation end) through `SchedulerWorker`.
+              conversation end, waitlist offer expiry) through `SchedulerWorker`.
 - dispatcher: `OutboxDispatcher.run_forever` publishing through the event bus.
-- domain:     the event-bus consumers (notifications + memory). With the v1 in-process bus a
-              consumer runs inside the publisher, so this role runs the dispatcher loop with
+- domain:     the event-bus consumers (notifications + memory + waitlist). With the v1
+              in-process bus a consumer runs inside the publisher, so this role runs the
+              dispatcher loop with
               every consumer subscribed; `dispatcher` does the same. Only one dispatcher is
               active at a time (advisory lock), so running both is safe. When a broker lands,
               `dispatcher` publishes to it and `domain` consumes from it
@@ -41,6 +42,8 @@ from app.patients.service import PatientService
 from app.redis import close_redis, get_redis
 from app.scheduler.registry import register_all
 from app.scheduler.worker import SchedulerWorker
+from app.waitlist import consumer as waitlist_consumer
+from app.waitlist.service import WaitlistService
 
 log = structlog.get_logger(__name__)
 
@@ -59,6 +62,7 @@ class WorkerContext:
     message_log: MessageLogger
     wa: SessionWindowClient
     notifications: NotificationService
+    waitlist: WaitlistService | None = None  # phase 6
 
 
 def make_whatsapp_client(settings: Settings) -> Any:
@@ -116,6 +120,17 @@ def build_context(
         follow_up_scan_hour_utc=settings.follow_up_scan_hour_utc,
         clock=clock,
     )
+    waitlist = WaitlistService(
+        sessions,
+        redis,
+        appointments,
+        window,
+        patients=patients,
+        directory=directory,
+        memory=memory,
+        offer_ttl_s=settings.offer_hold_ttl_s,
+        clock=clock,
+    )
     return WorkerContext(
         settings=settings,
         sessions=sessions,
@@ -127,6 +142,7 @@ def build_context(
         message_log=message_log,
         wa=window,
         notifications=notifications,
+        waitlist=waitlist,
     )
 
 
@@ -134,6 +150,8 @@ def register_jobs(ctx: WorkerContext) -> None:
     """Every job type the scheduler runs: earlier phases' plus the notification jobs."""
     register_all(ctx.appointments)
     notification_consumer.register_jobs(ctx.notifications)
+    if ctx.waitlist is not None:
+        waitlist_consumer.register_jobs(ctx.waitlist)
 
 
 def build_scheduler(
@@ -155,6 +173,14 @@ def build_bus(ctx: WorkerContext, small_llm: Any) -> InProcessEventBus:
     notification_consumer.register(bus, ctx.notifications)
     memory_consumers.register(bus, ctx.memory, small_llm, ctx.message_log, ctx.appointments)
     return bus
+
+
+def register_waitlist(bus: InProcessEventBus, ctx: WorkerContext) -> None:
+    """Phase 6: the waitlist consumer on appointment-events (slot.freed, cancelled,
+    rescheduled). Kept out of `build_bus` so its subscriber list stays as phase 5 pinned it;
+    the integrator may fold it in."""
+    if ctx.waitlist is not None:
+        waitlist_consumer.register(bus, ctx.waitlist)
 
 
 async def seed_recurring_jobs(ctx: WorkerContext) -> None:
@@ -182,7 +208,9 @@ async def run(role: str, settings: Settings | None = None) -> None:
             await seed_recurring_jobs(ctx)
             await build_scheduler(ctx).run_forever(settings.scheduler_poll_interval_s)
         else:
-            dispatcher = OutboxDispatcher(ctx.sessions, build_bus(ctx, small_llm))
+            bus = build_bus(ctx, small_llm)
+            register_waitlist(bus, ctx)
+            dispatcher = OutboxDispatcher(ctx.sessions, bus)
             await dispatcher.run_forever(settings.dispatcher_poll_interval_s)
     finally:
         await dispose_engine()
