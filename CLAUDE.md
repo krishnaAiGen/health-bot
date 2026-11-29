@@ -8,14 +8,15 @@ Python 3.12, uv, FastAPI, Pydantic v2, SQLAlchemy 2.x async (2.1 resolved, pinne
 Decisions that differ from or refine the PRD are in `docs/decisions.md`. Key ones:
 - Package manager is **uv**. Run everything as `uv run <cmd>`.
 - LLM provider is **OpenRouter** (OpenAI-compatible) behind `app/agent/llm.py`. Model names only in env/config.
-- **Kafka is deferred.** Domain events use the Postgres `outbox` table plus a polling dispatcher behind an `EventBus` interface. Do not add a broker without a recorded decision.
+- **Kafka is deferred.** Domain events use the Postgres `outbox` table plus a polling dispatcher behind an `EventBus` interface. Inbound WhatsApp messages go on **Redis Streams** (sharded by phone, consumer group, `XAUTOCLAIM`, dead-letter). Do not add a broker without a recorded decision.
 
 ## Commands
 ```
 docker compose up -d                       # postgres (pgvector) + redis
 uv run alembic upgrade head                # migrations
 uv run python scripts/seed.py              # 2 hospitals, 10 doctors, 14 days of mock slots, 3 patients
-uv run uvicorn app.main:app --reload       # API on :8000
+uv run uvicorn app.main:app --reload       # API on :8000 (ENV=dev adds POST /dev/chat)
+uv run python -m app.cli chat --phone +919800000001   # dev chat; offline demo model if no OPENROUTER_API_KEY
 uv run ruff check . && uv run ruff format --check .
 uv run mypy app
 uv run pytest -q                           # integration tests need Docker (testcontainers)

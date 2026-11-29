@@ -11,10 +11,23 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     """Integration fixtures export ENV/DATABASE_URL/REDIS_URL; unit tests must not see them."""
     for var in ("ENV", "DATABASE_URL", "REDIS_URL", "JWT_SECRET", "ENCRYPTION_KEY"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("ENV", "dev")  # most tests are about other settings; see below
     return monkeypatch
 
 
-def test_defaults_are_dev_and_local(clean_env: pytest.MonkeyPatch) -> None:
+def test_missing_env_fails_closed_as_prod(clean_env: pytest.MonkeyPatch) -> None:
+    """Security review: a deploy that forgets ENV must not run as dev (no /dev/chat, secret
+    checks on)."""
+    clean_env.delenv("ENV")
+    with pytest.raises(ValueError, match="ENV=prod"):
+        Settings(_env_file=None)
+    clean_env.setenv("JWT_SECRET", "a-real-secret")
+    clean_env.setenv("ENCRYPTION_KEY", "a-real-key")
+    s = Settings(_env_file=None)
+    assert s.env == "prod" and s.is_deployed and not s.is_dev
+
+
+def test_dev_defaults_are_local(clean_env: pytest.MonkeyPatch) -> None:
     s = Settings(_env_file=None)
     assert s.env == "dev"
     assert s.is_dev

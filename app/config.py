@@ -14,7 +14,9 @@ INSECURE_JWT_SECRETS = {"", "change-me"}
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    env: Literal["dev", "staging", "prod", "test"] = "dev"
+    # Fails closed: a process with no ENV is treated as production (secret checks on, no
+    # /dev/chat). Local dev sets ENV=dev in .env.
+    env: Literal["dev", "staging", "prod", "test"] = "prod"
 
     database_url: SecretStr = SecretStr(
         "postgresql+asyncpg://hospital:hospital@localhost:5433/hospital"
@@ -45,6 +47,15 @@ class Settings(BaseSettings):
     slot_hold_ttl_s: int = Field(default=120, ge=1)
     offer_hold_ttl_s: int = Field(default=600, ge=1)
     max_agent_steps: int = Field(default=6, ge=1)
+    # Working memory (docs/decisions.md, turn-based window): keep the last N patient turns
+    # verbatim; fold older turns into the rolling summary once there are more than
+    # agent_summarize_after_turns of them. The prompt also has a token ceiling.
+    agent_keep_turns: int = Field(default=8, ge=1)
+    agent_summarize_after_turns: int = Field(default=10, ge=1)
+    agent_prompt_token_budget: int = Field(default=6000, ge=500)
+    pending_action_ttl_s: int = Field(default=900, ge=60)
+    conversation_idle_s: int = Field(default=1800, ge=60)
+    default_emergency_number: str = "112"  # used when the hospital has none on file
 
     @property
     def is_dev(self) -> bool:
