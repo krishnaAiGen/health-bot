@@ -173,8 +173,14 @@ class Settings(BaseSettings):
         # TWILIO_* set) must have the auth token, or every webhook would be unverifiable.
         # Processes that never mention the channel (migrations, admin tools) still load; the
         # webhook and worker check `channel_config_problems()` themselves.
+        def _given(field: str) -> bool:  # a blank value means "not configured"
+            value = getattr(self, field)
+            raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+            return bool(raw)
+
         channel_configured = any(
-            f == "wa_provider" or f.startswith("twilio_") for f in self.model_fields_set
+            f == "wa_provider" or (f.startswith("twilio_") and _given(f))
+            for f in self.model_fields_set
         )
         if (
             channel_configured

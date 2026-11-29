@@ -18,6 +18,12 @@ for _secret in (
     "WA_VERIFY_TOKEN",
     "TWILIO_ACCOUNT_SID",
     "TWILIO_AUTH_TOKEN",
+    "TWILIO_WHATSAPP_FROM",
+    "TWILIO_WEBHOOK_URL",
+    "TWILIO_CONTENT_SID_BUTTONS1",
+    "TWILIO_CONTENT_SID_BUTTONS2",
+    "TWILIO_CONTENT_SID_BUTTONS3",
+    "OWNER_WHATSAPP_TO",
 ):
     os.environ[_secret] = ""
 import socket
