@@ -6,7 +6,7 @@ import enum
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Text
+from sqlalchemy import Date, DateTime, ForeignKey, Index, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -30,6 +30,16 @@ class WaitlistOfferStatus(enum.StrEnum):
 
 class WaitlistEntry(UUIDPrimaryKey, CreatedAt, Base):
     __tablename__ = "waitlist_entries"
+    __table_args__ = (
+        # One live entry per current appointment (join is idempotent on it).
+        Index(
+            "uq_waitlist_active_appointment",
+            "appointment_id",
+            unique=True,
+            postgresql_where="status = 'ACTIVE'",
+        ),
+        Index("ix_waitlist_entries_doctor_status", "doctor_id", "status", "created_at"),
+    )
 
     patient_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("patients.id", ondelete="CASCADE")
@@ -49,6 +59,17 @@ class WaitlistEntry(UUIDPrimaryKey, CreatedAt, Base):
 
 class WaitlistOffer(UUIDPrimaryKey, CreatedAt, Base):
     __tablename__ = "waitlist_offers"
+    __table_args__ = (
+        # One offer at a time per slot (PRD open question, v1 default).
+        Index(
+            "uq_waitlist_pending_slot",
+            "doctor_id",
+            "slot_start",
+            unique=True,
+            postgresql_where="status = 'PENDING'",
+        ),
+        Index("ix_waitlist_offers_entry", "entry_id"),
+    )
 
     entry_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("waitlist_entries.id", ondelete="CASCADE")
