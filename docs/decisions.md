@@ -222,3 +222,7 @@ Choices the PRD leaves open, or where we deviate from it. Format: date, decision
 ## 2026-11-29 — WhatsApp provider: Twilio (user decision)
 - Alternatives: Meta WhatsApp Cloud API (PRD 9).
 - Reason: user already has Twilio set up. Same `WhatsAppClient` protocol and `InboundMessage` shape; Twilio specifics (form-encoded webhook, `X-Twilio-Signature` HMAC-SHA1 over URL + sorted params, `ButtonPayload` for taps, quick-reply buttons via Content templates whose button ids accept variables, approved Content templates for proactive messages) live in phase 7. Caveat: the Twilio Sandbox cannot send custom templates for business-initiated messages, so reminders, waitlist offers and follow-ups need a registered WhatsApp sender.
+
+## 2026-11-29 — Demo seed: open every day, slots from today, top-up on re-run
+- Alternatives: closed on Sundays, slots only when the hospitals are first created (phase 1).
+- Reason: user request. A demo seeded on a Sunday (or a day later) had no slots "today". Demo hospitals are now open 7 days; slots start today and skip times within the 15-minute booking lead; every doctor has both sessions except the evening-only dermatologist. Re-running `scripts/seed.py` on an existing database adds the missing 14-day window without touching existing (or booked) slots, and clears the Redis slot cache. `get_available_slots` without `date_to` now searches 7 days and returns the range it searched, so the agent cannot claim a wider search than it ran.
