@@ -22,6 +22,9 @@ dependencies = [
     "langchain-openai>=1.0",
     "langgraph-checkpoint-postgres>=3.0",
     "psycopg[binary,pool]>=3.2",
+    "pypdf>=7.2.0",
+    "pyjwt>=2.15.1",
+    "python-multipart>=0.0.34",
 ]
 
 [dependency-groups]
