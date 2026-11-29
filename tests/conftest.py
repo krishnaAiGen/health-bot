@@ -23,6 +23,7 @@ from app.appointments.models import Appointment, AppointmentStatus
 from app.config import get_settings
 from app.hospitals.models import Doctor, Hospital
 from app.patients.models import Patient
+from tests.helpers import Services, World, build_services, build_world
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -199,3 +200,32 @@ class RowFactory:
 @pytest.fixture
 def factory(db_session: AsyncSession) -> RowFactory:
     return RowFactory(db_session)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2+: committed-data fixtures for services that own their transactions.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+async def sessions(
+    docker_services: dict[str, str],
+) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """A session factory for services under test; every table is truncated afterwards."""
+    engine = create_async_engine(docker_services["db_url"])
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    yield factory
+    async with engine.begin() as conn:
+        tables = ", ".join(f'"{t}"' for t in app_db.Base.metadata.tables)
+        await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    await engine.dispose()
+
+
+@pytest.fixture
+async def world(sessions: async_sessionmaker[AsyncSession]) -> World:
+    return await build_world(sessions)
+
+
+@pytest.fixture
+def services(sessions: async_sessionmaker[AsyncSession], redis_client: Redis) -> Services:
+    return build_services(sessions, redis_client)
