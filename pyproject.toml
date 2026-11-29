@@ -63,6 +63,7 @@ known-third-party = ["alembic"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "ASYNC"]
+"tests/conftest.py" = ["E402"]  # credentials are blanked before app imports read settings
 "scripts/**" = ["S"]
 "alembic/**" = ["E501"]
 "app/agent/prompts.py" = ["E501"]  # PRD 4.5 prompt template kept verbatim
