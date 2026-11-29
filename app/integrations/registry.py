@@ -90,8 +90,10 @@ class ResilientAdapter:
         self.breaker.before_call()
         try:
             result = await asyncio.wait_for(fn(), timeout=self._timeout)
-        except SlotTakenAtHospital:
-            self.breaker.record_success()  # the hospital answered
+        except (SlotTakenAtHospital, AdapterRejected):
+            # The hospital answered (slot taken, 4xx, bad request): it is up, so this is not a
+            # breaker failure; otherwise a few stale ids in the sync loop would open the circuit.
+            self.breaker.record_success()
             raise
         except asyncio.CancelledError:
             self.breaker.release_probe()

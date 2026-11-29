@@ -3,7 +3,8 @@
 Modules register a handler per job `type`; the scheduler worker (phase 5) claims due rows with
 FOR UPDATE SKIP LOCKED and calls the handler inside the claiming transaction. A handler that
 raises is retried with backoff (max 5); writes it makes through `session` commit together with
-the job's DONE status. Handlers must be idempotent: a job can run more than once.
+the job's DONE status (handlers that call other services, like the appointment ones, commit in
+those services' own sessions instead). Handlers must be idempotent: a job can run more than once.
 
 Job types already queued by earlier phases:
 - appointment.reconcile_held       {"appointment_id"}        (reconcile_held)
@@ -25,14 +26,39 @@ from app.db import new_id
 from app.scheduler.models import JobStatus, ScheduledJob
 
 JobHandler = Callable[[dict[str, Any], AsyncSession], Awaitable[None]]
+# Called once when a job reaches FAILED (inside the same transaction), e.g. to free a slot or
+# open a handoff ticket so a human looks at it.
+FailureHandler = Callable[[dict[str, Any], AsyncSession], Awaitable[None]]
 
 _HANDLERS: dict[str, JobHandler] = {}
+_MAX_ATTEMPTS: dict[str, int] = {}
+_ON_FAILED: dict[str, FailureHandler] = {}
 
 
-def register_job(job_type: str, handler: JobHandler) -> None:
+def register_job(
+    job_type: str,
+    handler: JobHandler,
+    *,
+    max_attempts: int | None = None,
+    on_failed: FailureHandler | None = None,
+) -> None:
+    """`max_attempts` overrides the worker default for this type (with backoff capped by
+    SCHEDULER_BACKOFF_MAX_S); `on_failed` runs when the job is given up."""
     if job_type in _HANDLERS and _HANDLERS[job_type] is not handler:
         raise ValueError(f"job type {job_type!r} already has a handler")
     _HANDLERS[job_type] = handler
+    if max_attempts is not None:
+        _MAX_ATTEMPTS[job_type] = max_attempts
+    if on_failed is not None:
+        _ON_FAILED[job_type] = on_failed
+
+
+def max_attempts_for(job_type: str) -> int | None:
+    return _MAX_ATTEMPTS.get(job_type)
+
+
+def on_failed_for(job_type: str) -> FailureHandler | None:
+    return _ON_FAILED.get(job_type)
 
 
 def handler_for(job_type: str) -> JobHandler | None:

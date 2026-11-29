@@ -23,7 +23,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db import utcnow
-from app.scheduler.jobs import JobHandler, handler_for
+from app.scheduler.jobs import JobHandler, handler_for, max_attempts_for, on_failed_for
 from app.scheduler.models import JobStatus, ScheduledJob
 
 log = structlog.get_logger(__name__)
@@ -100,8 +100,15 @@ class SchedulerWorker:
                     await handler(payload, session)
             except Exception as exc:
                 attempts += 1
-                if attempts >= self._max_attempts:
+                limit = max_attempts_for(job_type or "") or self._max_attempts
+                if attempts >= limit:
                     status = JobStatus.FAILED
+                    if (give_up := on_failed_for(job_type or "")) is not None:
+                        try:
+                            async with session.begin_nested():
+                                await give_up(payload, session)
+                        except Exception:
+                            log.exception("scheduled_job_on_failed_error", type=job_type)
                     log.error(
                         "scheduled_job_failed",
                         job_id=str(job_id),

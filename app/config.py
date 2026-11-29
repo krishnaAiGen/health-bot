@@ -169,6 +169,7 @@ class Settings(BaseSettings):
             problems.append("JWT_SECRET must be set to a strong value")
         if not self.encryption_key.get_secret_value():
             problems.append("ENCRYPTION_KEY must be set")
+
         # Phase 7: a deployment that configures the Twilio channel (WA_PROVIDER or any
         # TWILIO_* set) must have the auth token, or every webhook would be unverifiable.
         # Processes that never mention the channel (migrations, admin tools) still load; the

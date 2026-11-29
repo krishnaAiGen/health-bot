@@ -44,7 +44,7 @@ from app.scheduler.worker import SchedulerWorker
 
 log = structlog.get_logger(__name__)
 
-ROLES = ("scheduler", "dispatcher", "domain")
+ROLES = ("scheduler", "dispatcher", "domain", "sync")
 
 
 @dataclass
@@ -61,15 +61,18 @@ class WorkerContext:
     notifications: NotificationService
 
 
-def make_whatsapp_client(settings: Settings) -> Any:
-    """The outbound client. Phase 7 brings the Graph API client and wires it here; until then
-    only the in-memory fake exists, which a deployed process must never use silently."""
-    if settings.is_deployed:
-        raise RuntimeError("no real WhatsApp client is wired yet (phase 7)")
-    from app.channel.fake_client import FakeWhatsAppClient
+def make_whatsapp_client(settings: Settings, patients: PatientService | None = None) -> Any:
+    """The configured provider client (Twilio / Meta); the fake only outside deployed envs."""
+    from app.channel.factory import make_whatsapp_client as factory
 
-    log.warning("workers_using_fake_whatsapp_client")
-    return FakeWhatsAppClient()
+    last_inbound = None
+    if patients is not None:
+
+        async def last_inbound(phone: str) -> datetime | None:
+            p = await patients.get_by_phone(phone)
+            return p.last_inbound_at if p else None
+
+    return factory(settings, last_inbound=last_inbound)
 
 
 def build_context(
@@ -168,16 +171,24 @@ async def run(role: str, settings: Settings | None = None) -> None:
 
     settings = settings or get_settings()
     _, small_llm, kind = pick_models(settings)
+    sessions = get_session_factory()
+    adapters = AdapterRegistry(sessions)  # one registry (and breaker per hospital) per process
     ctx = build_context(
         settings,
-        get_session_factory(),
+        sessions,
         get_redis(),
-        wa=make_whatsapp_client(settings),
+        wa=make_whatsapp_client(settings, PatientService(sessions)),
         embeddings=pick_embeddings(settings, kind),
+        adapters=adapters,
     )
     log.info("worker_starting", role=role)
     try:
-        if role == "scheduler":
+        if role == "sync":
+            # PRD 7.4: slots every 5 min for 14 days, doctor list nightly.
+            from app.integrations.sync_worker import run_sync_forever
+
+            await run_sync_forever(ctx.sessions, ctx.redis, adapters)
+        elif role == "scheduler":
             register_jobs(ctx)
             await seed_recurring_jobs(ctx)
             await build_scheduler(ctx).run_forever(settings.scheduler_poll_interval_s)

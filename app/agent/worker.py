@@ -161,9 +161,7 @@ async def production_runtime(settings: Settings) -> AsyncIterator[tuple[Any, Any
     alternate); in dev without credentials, the fake client."""
     from app.agent.local import pick_embeddings, pick_models
     from app.agent.runtime import build_deps, build_runtime, postgres_checkpointer
-    from app.channel.fake_client import FakeWhatsAppClient
-    from app.channel.graph_client import GraphWhatsAppClient
-    from app.channel.twilio_client import TwilioWhatsAppClient
+    from app.channel.factory import make_whatsapp_client
     from app.db import get_session_factory
     from app.patients.service import PatientService
     from app.redis import get_redis
@@ -175,16 +173,7 @@ async def production_runtime(settings: Settings) -> AsyncIterator[tuple[Any, Any
         p = await patients.get_by_phone(phone)
         return p.last_inbound_at if p else None
 
-    wa: Any
-    if settings.is_deployed and (problems := settings.channel_config_problems()):
-        raise RuntimeError("worker channel configuration: " + "; ".join(problems))
-    if settings.wa_provider == "twilio" and settings.twilio_auth_token.get_secret_value():
-        wa = TwilioWhatsAppClient(settings, last_inbound=last_inbound)
-    elif settings.wa_provider == "meta" and settings.wa_access_token.get_secret_value():
-        wa = GraphWhatsAppClient(settings, last_inbound=last_inbound)
-    else:
-        log.warning("worker_using_fake_whatsapp_client", provider=settings.wa_provider)
-        wa = FakeWhatsAppClient()
+    wa = make_whatsapp_client(settings, last_inbound=last_inbound)
     llm, small, kind = pick_models(settings, "real" if settings.is_deployed else "auto")
     try:
         async with postgres_checkpointer(settings) as saver:
@@ -199,7 +188,7 @@ async def production_runtime(settings: Settings) -> AsyncIterator[tuple[Any, Any
             )
             yield build_runtime(deps, saver), wa
     finally:
-        if isinstance(wa, GraphWhatsAppClient | TwilioWhatsAppClient):
+        if hasattr(wa, "aclose"):  # provider clients own an HTTP pool
             await wa.aclose()
 
 

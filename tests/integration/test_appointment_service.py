@@ -256,20 +256,18 @@ async def test_replay_by_another_patient_is_denied(services: Services, world: Wo
 async def test_crash_after_hospital_booking_is_finished_by_replay(
     services: Services, world: World
 ) -> None:
-    """Hospital accepted the booking, the process died before CONFIRMED was committed."""
+    """The hospital booked it but the reply was lost (timeout): the row stays HELD and a replay
+    of the same action finishes it with the same idempotency key."""
+    from app.errors import BookingPending
+
     start, action = world.at(0, 9), new_id()
     adapter = await failing(services, world, fail_cancel=False, fail_book=True)
-    with pytest.raises(HospitalUnavailable):
+    with pytest.raises(BookingPending):
         await book(services, world, start, action=action)
-    # Simulate "the hospital did book it" + the HELD row surviving the crash.
-    adapter.fail_book = False
     async with services.sessions() as s:
-        await s.execute(
-            update(Appointment)
-            .where(Appointment.action_id == action)
-            .values(status=AppointmentStatus.HELD)
-        )
-        await s.commit()
+        status = await s.scalar(select(Appointment.status).where(Appointment.action_id == action))
+    assert status == AppointmentStatus.HELD  # still guards the slot
+    adapter.fail_book = False
     await adapter.inner.book(
         SlotDTO(doctor_external_id="D-SHARMA", start=start, end=start + timedelta(minutes=30)),
         PatientDTO(id=world.asha),
@@ -310,8 +308,33 @@ async def test_reconcile_job_finishes_a_held_row(services: Services, world: Worl
     assert await outbox_types(services) == [APPOINTMENT_BOOKED]
 
 
-async def test_hospital_down_on_book_frees_the_slot(services: Services, world: World) -> None:
+async def test_hospital_timeout_on_book_keeps_slot_held_for_reconcile(
+    services: Services, world: World
+) -> None:
+    """Code review: a timeout may hide a booking the hospital made, so the slot stays HELD and
+    the reconcile job is pulled forward instead of the row being cancelled."""
+    from app.errors import BookingPending
+
     await failing(services, world, fail_cancel=False, fail_book=True)
+    with pytest.raises(BookingPending):
+        await book(services, world, world.at(0, 9))
+    r = await services.appointments.get_available_slots(
+        world.sharma, world.day1, world.day1, hospital_scope=None, limit=10
+    )
+    assert world.at(0, 9) not in {s.start for s in r.slots}
+    reconcile = [j for j in await jobs(services) if j.type == "appointment.reconcile_held"]
+    assert len(reconcile) == 1 and reconcile[0].run_at is not None
+
+
+async def test_hospital_refusal_on_book_frees_the_slot(services: Services, world: World) -> None:
+    from app.integrations.base import AdapterRejected
+
+    adapter = await failing(services, world, fail_cancel=False)
+
+    async def refuse(slot: SlotDTO, patient: PatientDTO, idem_key: str) -> str:
+        raise AdapterRejected("400")
+
+    adapter.book = refuse  # type: ignore[method-assign]
     with pytest.raises(HospitalUnavailable):
         await book(services, world, world.at(0, 9))
     assert await active_count(services, world.sharma, world.at(0, 9)) == 0

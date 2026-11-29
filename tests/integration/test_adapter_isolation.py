@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time as clock
 import uuid
 from dataclasses import dataclass
@@ -187,14 +188,19 @@ async def test_hospital_a_down_circuit_opens_b_unaffected(net: Net) -> None:
     assert len(r.slots) == 3 and adapter_a.breaker.state is CircuitState.CLOSED
 
 
-async def test_failed_booking_at_down_hospital_leaves_no_active_row(
+async def test_booking_at_hospital_returning_5xx_stays_held_then_reconciles(
     net: Net, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
+    """A 5xx after retries is ambiguous (the hospital may have booked), so the slot stays HELD
+    and the patient is told it is pending; once the hospital recovers, the reconcile job
+    finishes the same booking (same idempotency key) instead of creating a second one."""
+    from app.errors import BookingPending
+
     start = local(DAY, time(9))
     await net.service.get_available_slots(net.doctor_a, DAY, DAY, hospital_scope=net.hospital_a)
     hold = await net.service.hold(net.doctor_a, start, hospital_scope=net.hospital_a)
-    net.a.down = True  # slots are cached; the hospital dies before the book call
-    with pytest.raises(HospitalUnavailable):
+    net.a.down = True  # slots are cached; the hospital starts failing before the book call
+    with pytest.raises(BookingPending):
         await net.service.book(
             action_id=new_id(),
             patient_id=net.patient,
@@ -205,8 +211,21 @@ async def test_failed_booking_at_down_hospital_leaves_no_active_row(
             hospital_scope=net.hospital_a,
         )
     async with sessions() as s:
+        appt_id, status = (await s.execute(select(Appointment.id, Appointment.status))).one()
+    assert status == AppointmentStatus.HELD
+    # While the circuit is open the reconcile job must not abandon the row: it retries.
+    adapter_a = await net.registry.get(net.hospital_a)
+    if adapter_a.breaker.state is CircuitState.OPEN:  # type: ignore[attr-defined]
+        with pytest.raises(BookingPending):
+            await net.service.reconcile_held(appt_id)
+        async with sessions() as s:
+            assert await s.scalar(select(Appointment.status)) == AppointmentStatus.HELD
+    net.a.down = False
+    await asyncio.sleep(0.25)  # breaker cool-down in this fixture is 0.2 s
+    await net.service.reconcile_held(appt_id)
+    async with sessions() as s:
         statuses = list(await s.scalars(select(Appointment.status)))
-    assert statuses == [AppointmentStatus.CANCELLED]
+    assert statuses == [AppointmentStatus.CONFIRMED]
 
 
 async def test_replayed_book_does_not_double_book(net: Net) -> None:

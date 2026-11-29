@@ -97,7 +97,7 @@ def test_main_dispatches_the_role(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(workers, "configure_logging", lambda: None)
     for role in workers.ROLES:
         assert workers.main([role]) == 0
-    assert seen == ["scheduler", "dispatcher", "domain"]
+    assert seen == ["scheduler", "dispatcher", "domain", "sync"]
     with pytest.raises(SystemExit):
         workers.main(["nope"])
 

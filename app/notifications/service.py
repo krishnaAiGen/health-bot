@@ -35,7 +35,6 @@ from app.db import utcnow
 from app.errors import NotFound
 from app.hospitals.models import Channel
 from app.hospitals.service import Directory
-from app.memory.models import PatientPreference
 from app.memory.service import MemoryService
 from app.notifications import templates
 from app.notifications.session_window import OutsideSessionWindow, SessionWindowClient
@@ -367,13 +366,7 @@ class NotificationService:
         )
         if self._memory is None:
             return
-        candidates = list(
-            await session.scalars(
-                select(PatientPreference.patient_id)
-                .where(PatientPreference.key == "follow_up_cycle_days")
-                .distinct()
-            )
-        )
+        candidates = await self._memory.patients_with_preference("follow_up_cycle_days")
         for patient_id in candidates:
             try:
                 due_list = await self.due_follow_ups(patient_id, now)
