@@ -210,3 +210,19 @@ Choices the PRD leaves open, or where we deviate from it. Format: date, decision
 
 ## 2026-11-29 — Phone in job/outbox payloads accepted for now
 - Reason: security review flagged the phone in `scheduled_jobs` and outbox payloads. The PRD's `thread_id` is `channel_id:phone`, so the phone travels with the thread id anyway; the phase 9 erasure and retention jobs must cover `scheduled_jobs`, `outbox` and checkpoints together with `message_log`.
+
+## 2026-11-29 — LLM: DeepSeek V4.1 Flash via OpenRouter, reasoning off
+- Alternatives: Claude Sonnet/Haiku (the earlier `.env.example` defaults), reasoning on.
+- Reason: user decision on cost; booking is simple tool calling. `deepseek/deepseek-v4.1-flash-1017` for both `LLM_MODEL` and `LLM_SMALL_MODEL`. Smoke-tested live through `make_chat_model`: correct tool choice and arguments (search_doctors → get_available_slots with tomorrow's date and "evening"), ~1–2 s per call; the extraction prompt parsed 12/12 times. Reasoning is sent as disabled (`LLM_REASONING=false`): with it on, OpenRouter expects `reasoning_details` to be passed back on every tool turn, which LangChain does not do. The extractor requests JSON mode. Embeddings: `openai/text-embedding-3-small` via OpenRouter (1536 dims) works with the same key.
+
+## 2026-11-29 — Inbound queue: Redis Stream (user decision)
+- Alternatives: Kafka, Postgres queue.
+- Reason: user decision; Redis is already in the stack. Behind an `InboundQueue` interface (phase 7).
+
+## 2026-11-29 — WhatsApp provider: Twilio (user decision)
+- Alternatives: Meta WhatsApp Cloud API (PRD 9).
+- Reason: user already has Twilio set up. Same `WhatsAppClient` protocol and `InboundMessage` shape; Twilio specifics (form-encoded webhook, `X-Twilio-Signature` HMAC-SHA1 over URL + sorted params, `ButtonPayload` for taps, quick-reply buttons via Content templates whose button ids accept variables, approved Content templates for proactive messages) live in phase 7. Caveat: the Twilio Sandbox cannot send custom templates for business-initiated messages, so reminders, waitlist offers and follow-ups need a registered WhatsApp sender.
+
+## 2026-11-29 — Demo seed: open every day, slots from today, top-up on re-run
+- Alternatives: closed on Sundays, slots only when the hospitals are first created (phase 1).
+- Reason: user request. A demo seeded on a Sunday (or a day later) had no slots "today". Demo hospitals are now open 7 days; slots start today and skip times within the 15-minute booking lead; every doctor has both sessions except the evening-only dermatologist. Re-running `scripts/seed.py` on an existing database adds the missing 14-day window without touching existing (or booked) slots, and clears the Redis slot cache. `get_available_slots` without `date_to` now searches 7 days and returns the range it searched, so the agent cannot claim a wider search than it ran.

@@ -38,6 +38,7 @@ def make_chat_model(settings: Settings, *, small: bool = False) -> BaseChatModel
         temperature=0.2 if not small else 0,
         timeout=30,
         max_retries=2,
+        extra_body={"reasoning": {"enabled": settings.llm_reasoning}},
     )
 
 

@@ -163,6 +163,15 @@ class MemoryService:
         prefs = await self.list_preferences(patient_id)
         return Profile(PrefEntry(p.key, p.value, p.confidence, p.scope) for p in prefs)
 
+    async def patients_with_preference(self, key: str) -> list[uuid.UUID]:
+        """Patients holding a preference key (e.g. follow-up scans). Consent and confidence
+        are still checked per patient by `list_preferences`."""
+        async with self._sessions() as s:
+            rows = await s.scalars(
+                select(PatientPreference.patient_id).where(PatientPreference.key == key).distinct()
+            )
+            return list(rows)
+
     async def list_notes(self, patient_id: uuid.UUID) -> list[str]:
         if not await self.has_consent(patient_id):
             return []

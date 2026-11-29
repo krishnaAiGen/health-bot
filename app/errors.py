@@ -50,3 +50,10 @@ class ConsentRequired(DomainError):
 
 class ValidationFailed(DomainError):
     user_message = "Those details don't look right."
+
+
+class BookingPending(DomainError):
+    user_message = (
+        "The hospital system is slow to confirm. Your slot is reserved and I'll message you "
+        "as soon as the booking is confirmed."
+    )

@@ -135,7 +135,9 @@ class MemoryExtractor:
             profile="\n".join(f"- {c.label}" for c in current) or "- none",
             transcript=transcript,
         )
-        result = await self._llm.ainvoke([HumanMessage(content=prompt)])
+        # JSON mode where the provider supports it; parse_extraction still tolerates prose.
+        model = self._llm.bind(response_format={"type": "json_object"})
+        result = await model.ainvoke([HumanMessage(content=prompt)])
         extraction = parse_extraction(message_text(result))
         if extraction is None:
             log.warning("memory_extraction_unparseable", event_id=str(env.event_id))
