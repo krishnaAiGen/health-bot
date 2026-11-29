@@ -13,10 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.seed import seed_demo_data
-
 from app.config import get_settings
 from app.db import dispose_engine, get_session_factory
+from app.seed import seed_demo_data
 
 
 async def main(force: bool) -> int:

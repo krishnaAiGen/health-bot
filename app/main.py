@@ -40,7 +40,7 @@ async def _check(probe: Callable[[], Awaitable[None]]) -> str:
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_logging()
     settings = get_settings()
     if settings.embedding_dim != EMBEDDING_DIM:
@@ -49,13 +49,26 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             "columns; changing the dimension requires a migration"
         )
         raise RuntimeError(msg)
-    yield
+    if settings.is_dev:
+        # PRD 9.5: /dev/chat runs the real graph with the fake WhatsApp client, ENV=dev only.
+        from app.agent.local import local_runtime
+
+        async with local_runtime(settings) as (runtime, wa, kind):
+            app.state.agent, app.state.fake_wa = runtime, wa
+            log.info("dev_chat_enabled", model=kind)
+            yield
+    else:
+        yield
     await dispose_engine()
     await close_redis()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Hospital WhatsApp Agent", version="0.1.0", lifespan=lifespan)
+    if get_settings().is_dev:
+        from app.dev.router import router as dev_router
+
+        app.include_router(dev_router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

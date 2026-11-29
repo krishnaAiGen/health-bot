@@ -39,7 +39,7 @@ def redact_pii(
             event_dict[key] = hash_identifier(value)
         elif key in PHONE_KEYS and isinstance(value, str):
             event_dict[key] = mask_phone(value)
-        elif isinstance(value, str) and key == "event":
+        elif isinstance(value, str) and key in ("event", "exception"):
             event_dict[key] = PHONE_RE.sub(lambda m: mask_phone(m.group(0)), value)
     return event_dict
 
@@ -54,9 +54,9 @@ def configure_logging() -> None:
             structlog.contextvars.merge_contextvars,
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True),
-            redact_pii,
             structlog.processors.StackInfoRenderer(),
             structlog.processors.format_exc_info,
+            redact_pii,  # after format_exc_info so tracebacks are redacted too
             renderer,
         ],
         wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),

@@ -17,6 +17,11 @@ dependencies = [
     "uuid6>=2024.7.10",
     "prometheus-client>=0.21",
     "python-dotenv>=1.0",
+    "langgraph>=1.0",
+    "langchain-core>=1.0",
+    "langchain-openai>=1.0",
+    "langgraph-checkpoint-postgres>=3.0",
+    "psycopg[binary,pool]>=3.2",
 ]
 
 [dependency-groups]
@@ -44,7 +49,7 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "N", "RUF"]
-ignore = ["S101", "RUF012"]
+ignore = ["S101", "RUF012", "N818"]  # N818: PRD names errors SlotUnavailable, ToolError, ...
 
 [tool.ruff.lint.isort]
 known-third-party = ["alembic"]
@@ -53,6 +58,7 @@ known-third-party = ["alembic"]
 "tests/**" = ["S", "ASYNC"]
 "scripts/**" = ["S"]
 "alembic/**" = ["E501"]
+"app/agent/prompts.py" = ["E501"]  # PRD 4.5 prompt template kept verbatim
 
 [tool.mypy]
 python_version = "3.12"
