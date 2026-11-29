@@ -109,6 +109,22 @@ class Settings(BaseSettings):
             raise ValueError(f"insecure configuration for ENV={self.env}: " + "; ".join(problems))
         return self
 
+    # --- Phase 5: notifications + scheduler (docs/decisions/phase-5-notifications.md) ---
+    # Scheduler worker: poll interval, jobs per poll, retries (exponential backoff from
+    # base, capped) before a job is FAILED.
+    scheduler_poll_interval_s: float = Field(default=30.0, gt=0)
+    scheduler_batch_size: int = Field(default=100, ge=1)
+    scheduler_max_attempts: int = Field(default=5, ge=1)
+    scheduler_backoff_base_s: int = Field(default=30, ge=1)
+    scheduler_backoff_max_s: int = Field(default=3600, ge=1)
+    # Outbox dispatcher poll interval when the outbox is empty.
+    dispatcher_poll_interval_s: float = Field(default=1.0, gt=0)
+    # Reminder lead times when the patient has no `reminder_lead_hours` preference (PRD 7.3).
+    reminder_lead_hours_default: list[int] = Field(default_factory=lambda: [24, 2])
+    # Follow-ups (FR-17, PRD 6.4): look-ahead window and the daily scan's hour (UTC).
+    follow_up_window_days: int = Field(default=7, ge=1)
+    follow_up_scan_hour_utc: int = Field(default=4, ge=0, le=23)  # ~09:30 IST
+
 
 @lru_cache
 def get_settings() -> Settings:
