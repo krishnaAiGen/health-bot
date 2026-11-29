@@ -15,8 +15,10 @@ from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
 from redis.asyncio import Redis
 
+from app.admin.pause import is_bot_paused
 from app.agent.deps import AgentDeps
 from app.agent.nodes.agent import LLM_ERROR_REPLY, STEP_CAP_REPLY
+from app.agent.safety import is_emergency
 from app.channel.normalize import InboundMessage
 
 log = structlog.get_logger(__name__)
@@ -105,6 +107,9 @@ class AgentRunner:
                 body={"text": msg.text, "payload": msg.payload},
                 wa_message_id=msg.message_id,
             )
+            if await is_bot_paused(self.deps.redis, thread_id) and not is_emergency(msg.text):
+                log.info("bot_paused_skip_turn", thread_id=thread_id)  # a human is replying
+                return
             config = self.config(thread_id)
             payload = msg.model_dump(mode="json")
             try:

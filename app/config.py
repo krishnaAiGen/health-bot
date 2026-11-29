@@ -60,6 +60,18 @@ class Settings(BaseSettings):
     conversation_idle_s: int = Field(default=1800, ge=60)
     default_emergency_number: str = "112"  # used when the hospital has none on file
 
+    # Phase 8: RAG / FAQ and helpdesk handoff (docs/decisions/phase-8-rag-handoff.md).
+    # Chunk size and overlap are estimated tokens (~4 chars per token). `rag_min_score` is the
+    # cosine similarity a chunk needs to be used; below it the FAQ answer is "I don't have
+    # that information". A helpdesk reply pauses the bot on that thread for handoff_pause_s.
+    rag_chunk_tokens: int = Field(default=800, ge=50)
+    rag_chunk_overlap_tokens: int = Field(default=100, ge=0)
+    rag_top_k: int = Field(default=5, ge=1, le=20)
+    rag_min_score: float = Field(default=0.3, ge=0.0, le=1.0)
+    rag_max_upload_bytes: int = Field(default=10_000_000, ge=1024)
+    handoff_pause_s: int = Field(default=1800, ge=60)
+    jwt_leeway_s: int = Field(default=30, ge=0)
+
     @property
     def is_dev(self) -> bool:
         return self.env == "dev"
