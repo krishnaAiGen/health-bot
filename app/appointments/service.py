@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 import structlog
 from redis.asyncio import Redis
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -28,6 +29,7 @@ from app.appointments.models import Appointment, AppointmentStatus
 from app.appointments.ranking import Profile, score_slot
 from app.db import new_id, utcnow
 from app.errors import (
+    BookingPending,
     HospitalUnavailable,
     InvalidState,
     NotFound,
@@ -44,11 +46,18 @@ from app.events.envelope import (
 )
 from app.events.outbox import add_event
 from app.hospitals.service import Directory, DoctorView
-from app.integrations.base import AdapterError, PatientDTO, SlotDTO, SlotTakenAtHospital
+from app.integrations.base import (
+    AdapterError,
+    AdapterRejected,
+    PatientDTO,
+    SlotDTO,
+    SlotTakenAtHospital,
+)
+from app.integrations.circuit import CircuitOpen
 from app.integrations.registry import AdapterRegistry
 from app.integrations.slot_cache import SlotCache
 from app.patients.service import PatientService
-from app.scheduler.models import ScheduledJob
+from app.scheduler.models import JobStatus, ScheduledJob
 
 log = structlog.get_logger(__name__)
 
@@ -175,6 +184,31 @@ def _event_payload(a: Appointment, **extra: object) -> dict[str, object]:
         "status": a.status.value,
         **extra,
     }
+
+
+def _definitely_not_booked(exc: BaseException) -> bool:
+    """True when the hospital cannot have accepted the booking: it refused it, the circuit was
+    open, or the connection was never made. A timeout or 5xx after the request went out is
+    ambiguous: the booking may exist, so it is reconciled instead of abandoned."""
+    import httpx
+
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, AdapterRejected | CircuitOpen | httpx.ConnectError):
+            return True
+        if isinstance(seen, ConnectionRefusedError):
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False
+
+
+def _is_circuit_open(exc: BaseException) -> bool:
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, CircuitOpen):
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False
 
 
 def _require_aware(start: datetime) -> None:
@@ -498,7 +532,7 @@ class AppointmentService:
                 existing = await repo.get_by_action(s, action_id)
             assert existing is not None
             return await self._replay(existing, patient_id, booked_by)
-        return await self._finish_held(appt_id)
+        return await self._finish_held(appt_id, first_attempt=True)
 
     async def _replay(
         self, existing: Appointment, patient_id: uuid.UUID, booked_by: uuid.UUID
@@ -567,7 +601,9 @@ class AppointmentService:
                 return None  # action_id unique violation
             return appt.id
 
-    async def _finish_held(self, appointment_id: uuid.UUID) -> AppointmentView:
+    async def _finish_held(
+        self, appointment_id: uuid.UUID, *, first_attempt: bool = False
+    ) -> AppointmentView:
         """HELD -> hospital booking (idempotent on action_id) -> CONFIRMED + appointment.booked."""
         async with self._sessions() as s:
             row = await repo.get(s, appointment_id)
@@ -592,10 +628,16 @@ class AppointmentService:
             await self._abandon_held(row.id)
             raise SlotUnavailable() from exc
         except AdapterError as exc:
-            # Treated as not booked. Real adapters (phase 9) must be able to look a booking up
-            # by idempotency key so a timeout-after-success can be reconciled.
-            await self._abandon_held(row.id)
-            raise HospitalUnavailable() from exc
+            # An open circuit only proves "not booked" on the first attempt; on a replay or
+            # reconcile an earlier, timed-out attempt may have booked it, so retry later.
+            if _definitely_not_booked(exc) and (first_attempt or not _is_circuit_open(exc)):
+                # Refused (4xx), never sent (circuit open) or never connected: not booked.
+                await self._abandon_held(row.id)
+                raise HospitalUnavailable() from exc
+            # Timeout / 5xx after retries: the hospital may have booked it. Keep the HELD row
+            # (it still guards the slot); the reconcile job replays the same idempotency key.
+            await self._reschedule_reconcile(row.id)
+            raise BookingPending() from exc
 
         async with self._sessions() as s:
             locked = await repo.get(s, appointment_id, lock=True)
@@ -626,11 +668,30 @@ class AppointmentService:
             await s.commit()
 
     async def reconcile_held(self, appointment_id: uuid.UUID) -> None:
-        """Scheduler job: finish a booking whose process died after the HELD insert."""
+        """Scheduler job: finish a booking still HELD (process died after the insert, or the
+        hospital timed out). Raises BookingPending while the hospital is still unreachable so
+        the scheduler retries; `abandon_unreconciled` runs when it gives up."""
         try:
             await self._finish_held(appointment_id)
         except (SlotUnavailable, HospitalUnavailable):
             log.warning("reconcile_held_abandoned", appointment_id=str(appointment_id))
+
+    async def abandon_unreconciled(self, appointment_id: uuid.UUID) -> None:
+        """Scheduler gave up on a HELD row: free our slot. The hospital side, if it booked,
+        needs a human; the caller opens a ticket."""
+        await self._abandon_held(appointment_id)
+
+    async def _reschedule_reconcile(self, appointment_id: uuid.UUID) -> None:
+        async with self._sessions() as s:
+            await s.execute(
+                update(ScheduledJob)
+                .where(
+                    ScheduledJob.dedupe_key == f"reconcile:{appointment_id}",
+                    ScheduledJob.status == JobStatus.PENDING,
+                )
+                .values(run_at=utcnow() + timedelta(minutes=1))
+            )
+            await s.commit()
 
     async def cancel(
         self,

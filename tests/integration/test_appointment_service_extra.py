@@ -65,7 +65,13 @@ async def wrap(services: Services, world: World) -> Wrapped:
 
 
 async def raise_adapter_error() -> None:
-    raise AdapterError("down")
+    raise AdapterError("down")  # ambiguous (timeout / 5xx): the hospital may have booked it
+
+
+async def raise_adapter_rejected() -> None:
+    from app.integrations.base import AdapterRejected
+
+    raise AdapterRejected("400")  # the hospital refused: definitely not booked
 
 
 async def book(
@@ -279,7 +285,7 @@ async def test_replay_of_action_refused_by_hospital_stays_unavailable(
     services: Services, world: World
 ) -> None:
     adapter = await wrap(services, world)
-    adapter.on_book = raise_adapter_error
+    adapter.on_book = raise_adapter_rejected
     action = new_id()
     with pytest.raises(HospitalUnavailable):
         await book(services, world, world.at(0, 9), action=action)
@@ -355,18 +361,25 @@ async def test_ten_patients_racing_for_one_slot_yield_exactly_one_booking(
     assert all(isinstance(r, SlotUnavailable) for r in results if r not in ok)
 
 
-async def test_reconcile_of_held_row_when_hospital_is_down_abandons_it(
+async def test_reconcile_of_held_row_retries_while_hospital_times_out(
     services: Services, world: World
 ) -> None:
+    """A timeout keeps the row HELD and the reconcile job raises so the scheduler retries; a
+    refusal abandons it; the scheduler's give-up hook frees it."""
+    from app.errors import BookingPending
+
     adapter = await wrap(services, world)
     adapter.on_book = raise_adapter_error
-    with pytest.raises(HospitalUnavailable):
+    with pytest.raises(BookingPending):
         await book(services, world, world.at(0, 9))
     async with services.sessions() as s:
         appt_id = await s.scalar(select(Appointment.id))
     assert appt_id is not None
-    await set_status(services, appt_id, AppointmentStatus.HELD)  # as if the process died
-    await services.appointments.reconcile_held(appt_id)  # must not raise
+    assert (await row(services, appt_id)).status == AppointmentStatus.HELD
+    with pytest.raises(BookingPending):
+        await services.appointments.reconcile_held(appt_id)
+    adapter.on_book = raise_adapter_rejected
+    await services.appointments.reconcile_held(appt_id)  # refusal: abandoned, no raise
     assert (await row(services, appt_id)).status == AppointmentStatus.CANCELLED
 
 
@@ -504,7 +517,7 @@ async def test_hospital_down_on_reschedule_booking_keeps_old_appointment(
 ) -> None:
     old = await book(services, world, world.at(2, 9))
     adapter = await wrap(services, world)
-    adapter.on_book = raise_adapter_error
+    adapter.on_book = raise_adapter_rejected
     with pytest.raises(HospitalUnavailable):
         await reschedule(services, world, old, world.at(0, 17))
     kept = await row(services, old.id)

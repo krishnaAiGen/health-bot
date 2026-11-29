@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -22,6 +22,8 @@ from app.tools.base import (
     fmt_local,
     parse_uuid,
 )
+
+DEFAULT_RANGE_DAYS = 7
 
 
 def slot_json(s: AvailableSlot) -> dict[str, Any]:
@@ -141,14 +143,15 @@ class GetAvailableSlots(AgentTool):
     class Args(BaseModel):
         doctor_id: str
         date_from: date | None = Field(None, description="Defaults to today")
-        date_to: date | None = Field(None, description="Defaults to date_from")
+        date_to: date | None = Field(None, description="Defaults to date_from + 6 days")
         time_of_day: Literal["morning", "afternoon", "evening"] | None = None
 
     async def run(self, ctx: ToolContext, args: Any) -> ToolOutput:
         doctor_id = parse_uuid(args.doctor_id, "doctor")
         today = ctx.today()
         date_from = max(args.date_from or today, today)
-        date_to = max(args.date_to or date_from, date_from)
+        # No end date: search a week, so "tomorrow" with nothing free still finds the next day.
+        date_to = max(args.date_to or date_from + timedelta(days=DEFAULT_RANGE_DAYS - 1), date_from)
         profile = await ctx.deps.ranking_profile(ctx.subject_id)
         result = await ctx.deps.appointments.get_available_slots(
             doctor_id,
@@ -161,9 +164,14 @@ class GetAvailableSlots(AgentTool):
         payload: dict[str, Any] = {
             "slots": [slot_json(s) for s in result.slots],
             "more_available": result.more_available,
+            # Tell the patient only what was actually searched.
+            "searched": {"from": date_from.isoformat(), "to": date_to.isoformat()},
         }
         if not result.slots:
-            payload["note"] = "No free slots in that range; suggest other dates or doctors."
+            payload["note"] = (
+                f"No free slots from {date_from.isoformat()} to {date_to.isoformat()} only. "
+                "Say exactly that range; offer to check later dates or another doctor."
+            )
         return ToolOutput(as_json(payload))
 
 

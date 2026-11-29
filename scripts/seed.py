@@ -1,6 +1,8 @@
 """Seed demo data into the configured database.
 
 Usage: uv run python scripts/seed.py [--force]
+On a database that already has the demo hospitals it tops up every doctor's mock slots so
+there is availability from today, and clears the Redis slot cache.
 Refuses to run outside ENV=dev|test unless --force is given (demo patients are fake).
 """
 
@@ -15,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.config import get_settings
 from app.db import dispose_engine, get_session_factory
+from app.redis import close_redis, get_redis
 from app.seed import seed_demo_data
 
 
@@ -26,8 +29,17 @@ async def main(force: bool) -> int:
     async with get_session_factory()() as session:
         summary = await seed_demo_data(session)
     await dispose_engine()
+    # Cached slot days (TTL 10 min) may say "no slots" for days that now have some.
+    redis = get_redis()
+    cleared = 0
+    async for key in redis.scan_iter("slots:*"):
+        cleared += int(await redis.delete(key))
+    await close_redis()
     if summary.skipped:
-        print("Seed skipped: hospitals already exist.")
+        print(
+            f"Demo data already exists: added {summary.slots} mock slots so every doctor has "
+            f"availability from today; cleared {cleared} cached slot days."
+        )
         return 0
     print(
         f"Seeded {summary.hospitals} hospitals, {summary.doctors} doctors, "

@@ -1,0 +1,288 @@
+:root {
+  --bg: #efeae2;
+  --panel: #ffffff;
+  --bar: #075e54;
+  --bar-text: #ffffff;
+  --patient: #d9fdd3;
+  --bot: #ffffff;
+  --text: #111b21;
+  --muted: #667781;
+  --accent: #008069;
+  --border: #d1d7db;
+  --error-bg: #fdecea;
+  --error-text: #8a1c12;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b141a;
+    --panel: #111b21;
+    --bar: #202c33;
+    --bar-text: #e9edef;
+    --patient: #005c4b;
+    --bot: #202c33;
+    --text: #e9edef;
+    --muted: #8696a0;
+    --accent: #00a884;
+    --border: #2a3942;
+    --error-bg: #3b1b1b;
+    --error-text: #ffb4ab;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+}
+
+.shell {
+  max-width: 760px;
+  height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 12px 16px;
+  background: var(--bar);
+  color: var(--bar-text);
+}
+
+.bar h1 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.controls input,
+.controls select {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.92);
+  color: #111b21;
+  min-width: 150px;
+}
+
+.log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.empty {
+  margin: auto;
+  color: var(--muted);
+  text-align: center;
+}
+
+.row {
+  display: flex;
+}
+
+.row.left {
+  justify-content: flex-start;
+}
+
+.row.right {
+  justify-content: flex-end;
+}
+
+.row.center {
+  justify-content: center;
+}
+
+.bubble {
+  max-width: min(80%, 520px);
+  padding: 8px 10px;
+  border-radius: 8px;
+  box-shadow: 0 1px 0.5px rgba(0, 0, 0, 0.13);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.bubble.patient {
+  background: var(--patient);
+}
+
+.bubble.patient.tapped {
+  font-style: italic;
+}
+
+.bubble.bot {
+  background: var(--bot);
+}
+
+.tag {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.buttons button {
+  font: inherit;
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.buttons button:hover:not(:disabled) {
+  background: rgba(0, 128, 105, 0.08);
+}
+
+.buttons button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.error {
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+
+.typing {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.typing span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: blink 1.2s infinite ease-in-out;
+}
+
+.typing span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+.composer {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.composer input {
+  flex: 1;
+  font: inherit;
+  padding: 10px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  min-width: 0;
+}
+
+.composer button {
+  font: inherit;
+  padding: 0 18px;
+  border: none;
+  border-radius: 20px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.composer button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 560px) {
+  .controls {
+    width: 100%;
+  }
+
+  .controls label {
+    flex: 1;
+  }
+
+  .controls input,
+  .controls select {
+    min-width: 0;
+    width: 100%;
+  }
+}

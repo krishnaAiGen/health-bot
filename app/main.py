@@ -65,6 +65,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Hospital WhatsApp Agent", version="0.1.0", lifespan=lifespan)
+    from app.extensions import routers
+
+    for router in routers():
+        app.include_router(router)
     if get_settings().is_dev:
         from app.dev.router import router as dev_router
 
