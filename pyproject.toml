@@ -25,6 +25,9 @@ dependencies = [
     "pypdf>=7.2.0",
     "pyjwt>=2.15.1",
     "python-multipart>=0.0.34",
+    "cryptography>=50.0.2",
+    "tenacity>=9.2.1",
+    "httpx>=0.29.0",
 ]
 
 [dependency-groups]

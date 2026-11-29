@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -36,6 +36,13 @@ class AdapterError(Exception):
     """The hospital system failed or timed out (retryable)."""
 
 
+class AdapterRejected(AdapterError):
+    """The hospital system refused the request (4xx, bad mapping, malformed reply).
+
+    Still an AdapterError, so callers map it to HospitalUnavailable, but it is never retried:
+    sending the same request again would get the same answer."""
+
+
 class SlotTakenAtHospital(Exception):
     """The hospital system says the slot is no longer free (not retryable)."""
 
@@ -53,4 +60,11 @@ class HospitalAdapter(Protocol):
 
     async def cancel(self, external_ref: str, idem_key: str) -> None:
         """Idempotent: cancelling an already-cancelled booking succeeds."""
+        ...
+
+
+@runtime_checkable
+class ReconcilableAdapter(Protocol):
+    async def find_booking(self, idem_key: str) -> str | None:
+        """The external_ref of the booking made with this idempotency key, if any."""
         ...

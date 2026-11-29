@@ -72,6 +72,21 @@ class Settings(BaseSettings):
     handoff_pause_s: int = Field(default=1800, ge=60)
     jwt_leeway_s: int = Field(default=30, ge=0)
 
+    # Phase 9: hospital adapters (PRD 7.4). Every adapter call has a timeout and bounded retry
+    # (transport errors only, same idempotency key), behind a circuit breaker per hospital.
+    adapter_timeout_s: float = Field(default=8.0, gt=0)
+    adapter_retries: int = Field(default=2, ge=0)
+    adapter_backoff_s: float = Field(default=0.2, ge=0)
+    # Breaker opens after N failed calls within the window; after the cool-down one probe call
+    # is let through (half-open) and decides whether it closes again.
+    adapter_breaker_failures: int = Field(default=5, ge=1)
+    adapter_breaker_window_s: float = Field(default=60.0, gt=0)
+    adapter_breaker_cooldown_s: float = Field(default=30.0, gt=0)
+    # Sync worker: slots every 5 min for the next 14 days; doctor list once a day.
+    slot_sync_interval_s: int = Field(default=300, ge=10)
+    slot_sync_days: int = Field(default=14, ge=1, le=60)
+    doctor_sync_interval_s: int = Field(default=86400, ge=60)
+
     @property
     def is_dev(self) -> bool:
         return self.env == "dev"

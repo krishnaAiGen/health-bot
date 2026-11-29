@@ -95,6 +95,16 @@ class MockAdapter:
             await s.commit()
         return ref
 
+    async def find_booking(self, idem_key: str) -> str | None:
+        ref = f"MOCK-{idem_key}"
+        async with self._sessions() as s:
+            found = await s.scalar(
+                select(MockSlot.booked_ref).where(
+                    MockSlot.hospital_id == self._hospital_id, MockSlot.booked_ref == ref
+                )
+            )
+        return found
+
     async def cancel(self, external_ref: str, idem_key: str) -> None:
         async with self._sessions() as s:
             await s.execute(
