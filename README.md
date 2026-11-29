@@ -229,19 +229,3 @@ Integration and agent tests start their own Postgres and Redis containers with t
 so Docker must be running. Tests never call a real LLM or WhatsApp: agent tests use a scripted
 fake chat model and a fake WhatsApp client.
 
-## Status
-
-| Phase | Scope | State |
-| --- | --- | --- |
-| 1 | Foundation: config, compose, schema, seed, health endpoints | Done |
-| 2 | Domain core: patients, mock adapter, slot cache, appointment service, outbox | Done |
-| 3 | Agent: LangGraph graph, tools, confirm flow, checkpointer, CLI and dev chat | Done |
-| 4 | Memory: preferences, notes, consent, extractor, inference, forget | Done |
-| 5 | Scheduler, notifications, reminders, follow-ups | Done |
-| 6 | Waitlist offers, accept/decline/expiry, chain reaction | Done |
-| 7 | WhatsApp channel: webhook, Twilio and Meta clients, Redis Stream worker | Built; not yet tested with a live number |
-| 8 | FAQ from hospital documents, safety, human handoff | Done |
-| 9 | Real adapters, circuit breaker, sync worker | Done |
-| 9 | Admin API with roles, PII encryption, erasure, observability, eval suite | To do |
-
-Active work is on the `feature/phases-5-9` branch.
