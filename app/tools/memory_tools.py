@@ -190,3 +190,4 @@ class ForgetMyData(AgentTool):
 
 
 MEMORY_TOOLS: tuple[type[AgentTool], ...] = (UpdatePreference, GetMyPreferences, ForgetMyData)
+TOOLS = MEMORY_TOOLS

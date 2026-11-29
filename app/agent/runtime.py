@@ -94,9 +94,9 @@ def build_runtime(deps: AgentDeps, checkpointer: Checkpointer) -> AgentRuntime:
 
 
 def extra_tools() -> tuple[Any, ...]:
-    from app.tools.memory_tools import MEMORY_TOOLS
+    from app.extensions import tool_classes
 
-    return tuple(MEMORY_TOOLS)
+    return tool_classes()
 
 
 def psycopg_url(sqlalchemy_url: str) -> str:

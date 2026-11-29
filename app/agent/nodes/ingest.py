@@ -60,6 +60,10 @@ async def _repair(deps: AgentDeps, registry: ToolRegistry, state: AgentState) ->
 
 
 def make_ingest(deps: AgentDeps, registry: ToolRegistry) -> Node:
+    from app.extensions import payload_handlers as load_payload_handlers
+
+    payload_handlers = load_payload_handlers()
+
     async def ingest(state: AgentState) -> dict[str, Any]:
         msg = InboundMessage.model_validate(state["inbound"])
         patient, _created = await deps.patients.get_or_create_by_phone(msg.phone)
@@ -99,6 +103,9 @@ def make_ingest(deps: AgentDeps, registry: ToolRegistry) -> Node:
             yes = payload == "CONSENT:YES"
             await record_consent(deps, patient.id, yes)
             return await reply(CONSENT_YES_REPLY if yes else CONSENT_NO_REPLY)
+        for prefix, handle_payload in payload_handlers.items():
+            if payload.startswith(prefix):  # e.g. waitlist offers: deterministic, no LLM
+                return await reply(await handle_payload(deps, msg, patient))
         if payload.startswith(("CONFIRM:", "CHANGE:", "OFFER_")):
             return await reply(STALE_BUTTON_REPLY)  # no confirmation is pending on this thread
         if msg.type == "unsupported":

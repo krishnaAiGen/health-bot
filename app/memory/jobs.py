@@ -21,3 +21,7 @@ def emit_conversation_ended(session: AsyncSession, payload: dict[str, Any]) -> E
         type=CONVERSATION_ENDED,
         payload=payload,
     )
+
+
+async def conversation_ended_job(payload: dict[str, Any], session: AsyncSession) -> None:
+    emit_conversation_ended(session, payload)
