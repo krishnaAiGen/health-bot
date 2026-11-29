@@ -4,6 +4,22 @@ run Alembic migrations once per session, and point the app settings at the conta
 from __future__ import annotations
 
 import os
+
+# Tests never call real LLMs, embeddings, WhatsApp or Twilio (CLAUDE.md), even when the
+# developer's .env holds real keys: environment variables win over .env in pydantic-settings,
+# so blank every external credential before anything reads settings. ENV=test also keeps the
+# fail-closed prod default from tripping at import time in a checkout without a .env.
+os.environ["ENV"] = "test"
+for _secret in (
+    "OPENROUTER_API_KEY",
+    "LANGSMITH_API_KEY",
+    "WA_APP_SECRET",
+    "WA_ACCESS_TOKEN",
+    "WA_VERIFY_TOKEN",
+    "TWILIO_ACCOUNT_SID",
+    "TWILIO_AUTH_TOKEN",
+):
+    os.environ[_secret] = ""
 import socket
 import uuid
 from collections.abc import AsyncIterator, Iterator
