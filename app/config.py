@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     llm_small_model: str = ""
     embedding_model: str = ""
     embedding_dim: int = 1536
+    # Reasoning ("thinking") off by default: booking is a simple tool-calling task, and with it
+    # on, OpenRouter models expect reasoning_details to be passed back on every tool turn.
+    llm_reasoning: bool = False
 
     # WhatsApp Cloud API
     wa_app_secret: SecretStr = SecretStr("")
