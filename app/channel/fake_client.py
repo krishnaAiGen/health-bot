@@ -4,14 +4,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from app.channel.whatsapp_client import WA_MAX_BUTTONS, WA_TEXT_LIMIT
+from app.channel.whatsapp_client import (
+    WA_MAX_BUTTONS,
+    WA_MAX_LIST_ROWS,
+    WA_TEXT_LIMIT,
+    ListSection,
+    count_rows,
+)
 
 
 @dataclass
 class SentMessage:
     channel_id: str
     to: str
-    kind: str  # text | buttons | template
+    kind: str  # text | buttons | list | template
     body: str
     buttons: list[tuple[str, str]] = field(default_factory=list)
     template: str | None = None
@@ -33,6 +39,14 @@ class FakeWhatsAppClient:
         if not 1 <= len(buttons) <= WA_MAX_BUTTONS:
             raise ValueError("WhatsApp allows 1-3 reply buttons")
         self.sent.append(SentMessage(channel_id, to, "buttons", body, list(buttons)))
+
+    async def send_list(
+        self, channel_id: str, to: str, body: str, button: str, sections: list[ListSection]
+    ) -> None:
+        if not 1 <= count_rows(sections) <= WA_MAX_LIST_ROWS:
+            raise ValueError("WhatsApp allows 1-10 list rows")
+        rows = [(r.id, r.title) for s in sections for r in s.rows]
+        self.sent.append(SentMessage(channel_id, to, "list", body, rows))
 
     async def send_template(
         self,
